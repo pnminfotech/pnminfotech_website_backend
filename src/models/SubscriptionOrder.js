@@ -21,6 +21,12 @@ const subscriptionOrderSchema = new mongoose.Schema({
   promoCode: { type: String, default: "" },
   promoApplied: { type: Boolean, default: false },
   promoExtraMonths: { type: Number, default: 0 },
+  checkoutType: {
+    type: String,
+    enum: ["subscription", "gateway_test"],
+    default: "subscription",
+    index: true
+  },
   status: {
     type: String,
     enum: ["pending", "paid", "failed", "cancelled", "verification_failed"],

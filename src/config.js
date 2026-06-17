@@ -39,6 +39,7 @@ const paymentRedirectBaseUrl = requireHttps(
 );
 const corsOrigins = commaSeparated("CORS_ORIGIN", "http://localhost:5000");
 const serveStaticSite = process.env.SERVE_STATIC_SITE !== "false";
+const maxPurchaseAmount = Number(process.env.MAX_PURCHASE_AMOUNT || 10000000);
 
 if (nodeEnv === "production" && corsOrigins.includes("*")) {
   throw new Error("CORS_ORIGIN cannot be '*' in production.");
@@ -61,7 +62,12 @@ export const config = {
   jsonBodyLimit: process.env.JSON_BODY_LIMIT || "32kb",
   purchase: {
     maxUnits: Number(process.env.MAX_PURCHASE_UNITS || 100000),
-    maxAmount: Number(process.env.MAX_PURCHASE_AMOUNT || 10000000)
+    maxAmount: maxPurchaseAmount
+  },
+  testPayment: {
+    enabled: process.env.PAYMENT_TEST_ENABLED !== "false",
+    accessCode: process.env.PAYMENT_TEST_ACCESS_CODE || "",
+    maxAmount: Number(process.env.PAYMENT_TEST_MAX_AMOUNT || 1000)
   },
   mongodbUri: required("MONGODB_URI"),
   phonepe: {

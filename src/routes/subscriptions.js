@@ -47,6 +47,48 @@ function validateCustomerPayload(body) {
   }
 }
 
+function getTestPaymentAmount(value) {
+  const amount = Number(value);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new Error("Please enter a valid test payment amount.");
+  }
+
+  if (amount > config.testPayment.maxAmount || amount > config.purchase.maxAmount) {
+    throw new Error("Test payment amount exceeds the allowed limit.");
+  }
+
+  return amount;
+}
+
+function validateTestPaymentAccess(accessCode) {
+  if (!config.testPayment.enabled) {
+    throw new Error("Test payments are disabled.");
+  }
+
+  if (!config.testPayment.accessCode) {
+    if (config.nodeEnv === "production") {
+      throw new Error("Test payments are not configured.");
+    }
+    return;
+  }
+
+  const receivedHash = crypto
+    .createHash("sha256")
+    .update(String(accessCode || ""))
+    .digest();
+  const expectedHash = crypto
+    .createHash("sha256")
+    .update(config.testPayment.accessCode)
+    .digest();
+
+  if (
+    receivedHash.length !== expectedHash.length
+    || !crypto.timingSafeEqual(receivedHash, expectedHash)
+  ) {
+    throw new Error("Invalid test payment access code.");
+  }
+}
+
 subscriptionsRouter.post("/create-payment", async (req, res) => {
   try {
     validateCustomerPayload(req.body);
@@ -88,6 +130,57 @@ subscriptionsRouter.post("/create-payment", async (req, res) => {
     res.status(400).json({
       message: config.nodeEnv === "production"
         ? "Unable to create payment. Please verify the details and try again."
+        : message
+    });
+  }
+});
+
+subscriptionsRouter.post("/create-test-payment", async (req, res) => {
+  try {
+    validateCustomerPayload({
+      ...req.body,
+      businessName: req.body?.businessName || "PNM Payment Gateway Live Test"
+    });
+    validateTestPaymentAccess(req.body.accessCode);
+    const testAmount = getTestPaymentAmount(req.body.testAmount);
+
+    const order = await SubscriptionOrder.create({
+      txnid: createTxnId(),
+      customerName: req.body.customerName.trim(),
+      customerEmail: req.body.customerEmail.trim().toLowerCase(),
+      customerPhone: req.body.customerPhone.trim(),
+      businessName: String(req.body.businessName || "PNM Payment Gateway Live Test").trim(),
+      notes: `Rs. ${testAmount} live payment gateway verification. No software subscription is activated.`,
+      planYears: 1,
+      paidMonths: 0,
+      serviceMonths: 0,
+      bedCount: 0,
+      shopCount: 0,
+      bedRatePerMonth: 0,
+      shopRatePerMonth: 0,
+      bedTotal: 0,
+      shopTotal: 0,
+      discountTotal: 0,
+      amount: testAmount,
+      promoCode: "",
+      promoApplied: false,
+      promoExtraMonths: 0,
+      checkoutType: "gateway_test",
+      status: "pending"
+    });
+
+    const phonepePayment = await createPhonePePayment(order);
+
+    res.json({
+      paymentUrl: phonepePayment.redirectUrl,
+      txnid: order.txnid
+    });
+  } catch (error) {
+    console.error(error);
+    const message = error.message || "Unable to create test payment.";
+    res.status(400).json({
+      message: config.nodeEnv === "production"
+        ? "Unable to create test payment. Please verify the details and try again."
         : message
     });
   }

@@ -4,7 +4,10 @@ import { config } from "../config.js";
 import { PaymentEvent } from "../models/PaymentEvent.js";
 import { SubscriptionOrder } from "../models/SubscriptionOrder.js";
 import { getPhonePeOrderStatus } from "../services/phonepe.js";
-import { activateSubscription } from "../services/subscriptionActivation.js";
+import {
+  activateSubscription,
+  markGatewayTestPaymentPaid
+} from "../services/subscriptionActivation.js";
 import {
   sendConfirmationOnce,
   sendFailureOnce
@@ -69,8 +72,13 @@ async function applyPhonePeStatus(order, payload, eventType, options = {}) {
   }
 
   if (payload.state === "COMPLETED") {
+    if (order.checkoutType === "gateway_test") {
+      await markGatewayTestPaymentPaid(order, payload);
+      return { orderId: order._id, subscription: null, checkoutType: order.checkoutType };
+    }
+
     const subscription = await activateSubscription(order, payload, { notify });
-    return { orderId: order._id, subscription };
+    return { orderId: order._id, subscription, checkoutType: order.checkoutType };
   } else if (payload.state === "FAILED") {
     const failedOrder = await SubscriptionOrder.findOneAndUpdate(
       { _id: order._id, status: { $ne: "paid" } },
@@ -84,10 +92,10 @@ async function applyPhonePeStatus(order, payload, eventType, options = {}) {
         console.error("Unable to send unsuccessful payment email:", error);
       }
     }
-    return { orderId: order._id, subscription: null };
+    return { orderId: order._id, subscription: null, checkoutType: order.checkoutType };
   }
 
-  return { orderId: order._id, subscription: null };
+  return { orderId: order._id, subscription: null, checkoutType: order.checkoutType };
 }
 
 phonepeRouter.get("/redirect", async (req, res) => {
@@ -107,9 +115,15 @@ phonepeRouter.get("/redirect", async (req, res) => {
     await applyPhonePeStatus(order, status, "redirect_status_check");
 
     if (status.state === "COMPLETED") {
+      if (order.checkoutType === "gateway_test") {
+        return res.redirect(`${config.frontendBaseUrl}/payment-test-success.html?txnid=${encodeURIComponent(merchantOrderId)}`);
+      }
       return res.redirect(`${config.frontendBaseUrl}/payment-success.html?txnid=${encodeURIComponent(merchantOrderId)}`);
     }
     if (status.state === "PENDING") {
+      if (order.checkoutType === "gateway_test") {
+        return res.redirect(`${config.frontendBaseUrl}/payment-test.html?payment=pending&txnid=${encodeURIComponent(merchantOrderId)}`);
+      }
       return res.redirect(`${config.frontendBaseUrl}/payment.html?payment=pending&txnid=${encodeURIComponent(merchantOrderId)}`);
     }
     return res.redirect(`${config.frontendBaseUrl}/payment-failed.html?txnid=${encodeURIComponent(merchantOrderId)}`);
@@ -148,6 +162,9 @@ phonepeRouter.post("/webhook", async (req, res) => {
 
     setImmediate(async () => {
       try {
+        if (result?.checkoutType === "gateway_test") {
+          return;
+        }
         if (payload.state === "COMPLETED" && result?.subscription) {
           await sendConfirmationOnce(result.orderId, result.subscription);
         } else if (payload.state === "FAILED" && result?.orderId) {

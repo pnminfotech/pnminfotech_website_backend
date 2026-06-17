@@ -56,7 +56,9 @@ export async function createPhonePePayment(order) {
     expireAfter: 1200,
     paymentFlow: {
       type: "PG_CHECKOUT",
-      message: "Rent Management Software Subscription",
+      message: order.checkoutType === "gateway_test"
+        ? "PNM Payment Gateway Live Test"
+        : "Rent Management Software Subscription",
       merchantUrls: {
         redirectUrl: `${config.paymentRedirectBaseUrl.replace(/\/$/, "")}/api/phonepe/redirect?merchantOrderId=${encodeURIComponent(order.txnid)}`
       }

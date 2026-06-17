@@ -71,3 +71,25 @@ export async function activateSubscription(order, payload, options = {}) {
 
   return subscription;
 }
+
+export async function markGatewayTestPaymentPaid(order, payload) {
+  const startsAt = new Date();
+  const payment = payload.paymentDetails?.find((item) => item.state === "COMPLETED")
+    || payload.paymentDetails?.[0]
+    || {};
+
+  return SubscriptionOrder.findOneAndUpdate(
+    { _id: order._id, status: { $ne: "paid" } },
+    {
+      $set: {
+        status: "paid",
+        phonepeOrderId: String(payload.orderId || ""),
+        phonepeTransactionId: String(payment.transactionId || ""),
+        phonepePaymentMode: String(payment.paymentMode || ""),
+        phonepeRawResponse: payload,
+        paidAt: startsAt
+      }
+    },
+    { new: true }
+  );
+}
